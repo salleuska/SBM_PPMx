@@ -44,8 +44,29 @@ similarity_calibration <- if (is.null(args$similarity_calibration)) {
 
 model <- if (is.null(args$model)) {"ESBM"} else {as.character(args$model)}
 
+## similarity:
+##   "gaussian" -> similarity_ppmx_gaussian_mean (default)
+##   "deviance" -> similarity_deviance with kernel A, B or C and scale
+##                 "within" (t = D_h) or "total" (t = D_h / T)
+similarity <- if (is.null(args$similarity)) "gaussian" else as.character(args$similarity)
+kernel     <- if (is.null(args$kernel)) "A" else as.character(args$kernel)
+dev_scale  <- if (is.null(args$scale)) "total" else as.character(args$scale)
+
+if (!similarity %in% c("gaussian", "deviance")) {
+  stop("similarity must be either 'gaussian' or 'deviance'.")
+}
+if (similarity == "deviance") {
+  if (!kernel %in% c("A", "B", "C")) stop("kernel must be 'A', 'B' or 'C'.")
+  if (!dev_scale %in% c("within", "total")) stop("scale must be 'within' or 'total'.")
+  if (alpha_prior != "gamma") stop("similarity=deviance requires alpha_prior=gamma.")
+  if (similarity_calibration != "raw") stop("similarity=deviance requires similarity_calibration=raw.")
+  if (any(b_alpha <= 0)) stop("similarity=deviance requires b_alpha > 0.")
+}
+
 cat("Running the following:\n")
 cat("  model = ", model, "\n")
+cat("  similarity =", similarity,
+    if (similarity == "deviance") paste0("(kernel ", kernel, ", scale ", dev_scale, ")") else "", "\n")
 cat("  file       =", data_path, "\n")
 cat("  alpha init =", alpha_init, "\n")
 cat("  alpha prior =", alpha_prior, "\n")
@@ -126,17 +147,29 @@ if (model == "SBM") {
   x_df <- as.data.frame(x)
   colnames(x_df) <- paste0("x", seq_len(nCov))
 
-  similarity_fun <- replicate(
-    nCov,
-    similarity_ppmx_gaussian_mean,
-    simplify = FALSE
-  )
+  if (similarity == "deviance") {
 
-  sim_args <- replicate(
-    nCov,
-    list(m0 = 0, s0 = sqrt(1)),
-    simplify = FALSE
-  )
+    similarity_fun <- replicate(nCov, similarity_deviance, simplify = FALSE)
+    sim_args <- replicate(
+      nCov,
+      list(kernel = kernel, scale = dev_scale),
+      simplify = FALSE
+    )
+
+  } else {
+
+    similarity_fun <- replicate(
+      nCov,
+      similarity_ppmx_gaussian_mean,
+      simplify = FALSE
+    )
+
+    sim_args <- replicate(
+      nCov,
+      list(m0 = 0, s0 = sqrt(1)),
+      simplify = FALSE
+    )
+  }
 
   log_G0 <- NULL
 
@@ -233,7 +266,13 @@ cat("Done.\n\n")
 ## ------------------------------- ##
 base_name <- tools::file_path_sans_ext(basename(data_path))
 
-model_tag <- ifelse(model == "SBM", "SBM", similarity_calibration)
+model_tag <- if (model == "SBM") {
+  "SBM"
+} else if (similarity == "deviance") {
+  paste0("dev", kernel, "_", dev_scale)       # e.g. devA_total
+} else {
+  similarity_calibration
+}
 
 out_dir <- here(
   "simulation",
@@ -287,6 +326,7 @@ saveRDS(
     mcmcpost = mcmcpost,
     file     = data_path,
     alpha_g  = alpha_spec,
+    similarity = list(name = similarity, kernel = kernel, scale = dev_scale),
     seed     = seed,
     scenario = scenario,
     nCov     = nCov,
