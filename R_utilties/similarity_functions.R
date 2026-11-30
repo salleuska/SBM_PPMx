@@ -145,6 +145,90 @@ similarity_dirichlet <- function(mode, x, args,
 }
 
 
+################################################################################
+# 4. Deviance-based similarity (Argiento et al., 2024, Section 3)
+#
+#    g(X_h*) = g(t_h),  t_h = D_h / s,  D_h = sum_{i in A_h} (x_i - xbar_h)^2
+#
+#    Kernels (no global gamma / lambda: alpha_g plays that role):
+#        kernel = "A":  log g(t) = -t            (g_A with gamma = 1)
+#        kernel = "B":  log g(t) = -log(1 + t)   (g_B with gamma = 1)
+#
+#    Scale s:
+#        scale = "within": s = 1  (t_h = within deviance)
+#        scale = "total":  s = T = sum_i (x_i - xbar)^2  (t_h = within / total)
+#
+#    0 < g <= 1 and g = 1 for singletons, so with raw calibration the Gamma
+#    update for alpha_g has rate b_alpha - log G >= b_alpha > 0.
+#
+#    Inputs:
+#        args = list(kernel = "A" or "B", scale = "within" or "total")
+################################################################################
+
+similarity_deviance <- function(mode, x, args,
+                                Z_minus_v = NULL,
+                                cluster_sizes = NULL,
+                                v_index = NULL,
+                                H = NULL,
+                                Z = NULL) {
+
+  kernel <- if (is.null(args$kernel)) "A" else args$kernel
+  scale  <- if (is.null(args$scale)) "within" else args$scale
+
+  if (!kernel %in% c("A", "B")) {
+    stop("args$kernel must be 'A' or 'B'.")
+  }
+  if (!scale %in% c("within", "total")) {
+    stop("args$scale must be 'within' or 'total'.")
+  }
+  if (!is.numeric(x)) {
+    stop("x must be a numeric vector.")
+  }
+
+  s <- if (scale == "total") sum((x - mean(x))^2) else 1
+
+  log_g <- switch(kernel,
+    A = function(t) -t,
+    B = function(t) -log1p(t)
+  )
+
+  if (mode == "node") {
+
+    x_minus <- x[-v_index]
+    n_h  <- as.numeric(cluster_sizes)
+    s1_h <- as.numeric(crossprod(Z_minus_v, x_minus))
+    s2_h <- as.numeric(crossprod(Z_minus_v, x_minus^2))
+
+    bar_h <- ifelse(n_h > 0, s1_h / n_h, 0)
+    D_h   <- pmax(s2_h - n_h * bar_h^2, 0)
+
+    ## within deviance after adding node v to cluster h
+    D_plus <- D_h + n_h / (n_h + 1) * (x[v_index] - bar_h)^2
+
+    log_old <- log_g(D_plus / s) - log_g(D_h / s)
+    log_new <- 0                      # singleton: t = 0, g = 1
+
+    return(c(log_old, log_new))
+  }
+
+  if (mode == "partition") {
+
+    H <- ncol(Z)
+    log_g_h <- numeric(H)
+
+    for (h in seq_len(H)) {
+      x_h <- x[Z[, h] == 1]
+      D_h <- sum((x_h - mean(x_h))^2)
+      log_g_h[h] <- log_g(D_h / s)
+    }
+
+    return(log_g_h)
+  }
+
+  stop("mode must be either 'node' or 'partition'.")
+}
+
+
 ## previous verison before mode (parition or node)
 # similarity_ppmx_gaussian_mean <- function(Z_minus_v, cluster_sizes, v_index, H, x, args) {
   
