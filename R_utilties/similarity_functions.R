@@ -153,6 +153,7 @@ similarity_dirichlet <- function(mode, x, args,
 #    Kernels (no global gamma / lambda: alpha_g plays that role):
 #        kernel = "A":  log g(t) = -t            (g_A with gamma = 1)
 #        kernel = "B":  log g(t) = -log(1 + t)   (g_B with gamma = 1)
+#        kernel = "C":  log g(t) = -t log(1 + t) (g_C with lambda = 1)
 #
 #    Scale s:
 #        scale = "within": s = 1  (t_h = within deviance)
@@ -162,7 +163,7 @@ similarity_dirichlet <- function(mode, x, args,
 #    update for alpha_g has rate b_alpha - log G >= b_alpha > 0.
 #
 #    Inputs:
-#        args = list(kernel = "A" or "B", scale = "within" or "total")
+#        args = list(kernel = "A", "B" or "C", scale = "within" or "total")
 ################################################################################
 
 similarity_deviance <- function(mode, x, args,
@@ -175,8 +176,8 @@ similarity_deviance <- function(mode, x, args,
   kernel <- if (is.null(args$kernel)) "A" else args$kernel
   scale  <- if (is.null(args$scale)) "within" else args$scale
 
-  if (!kernel %in% c("A", "B")) {
-    stop("args$kernel must be 'A' or 'B'.")
+  if (!kernel %in% c("A", "B", "C")) {
+    stop("args$kernel must be 'A', 'B' or 'C'.")
   }
   if (!scale %in% c("within", "total")) {
     stop("args$scale must be 'within' or 'total'.")
@@ -189,7 +190,8 @@ similarity_deviance <- function(mode, x, args,
 
   log_g <- switch(kernel,
     A = function(t) -t,
-    B = function(t) -log1p(t)
+    B = function(t) -log1p(t),
+    C = function(t) -t * log1p(t)
   )
 
   if (mode == "node") {
@@ -227,65 +229,4 @@ similarity_deviance <- function(mode, x, args,
 
   stop("mode must be either 'node' or 'partition'.")
 }
-
-
-## previous verison before mode (parition or node)
-# similarity_ppmx_gaussian_mean <- function(Z_minus_v, cluster_sizes, v_index, H, x, args) {
-  
-#   # --- hyperparameters
-#   if (!is.numeric(args$m0) || !is.numeric(args$s0) || args$s0 <= 0)
-#     stop("args must contain m0 (numeric) and s0 > 0.")
-#   if (!is.numeric(x))
-#     stop("x must be a numeric vector.")
-
-#   m0   <- args$m0
-#   var0 <- (args$s0^2)         # prior variance
-
-#   # --- cluster sufficient statistics (excluding v)
-#   x_minus <- x[-v_index]
-#   n_h  <- as.numeric(cluster_sizes)                 # cluster sizes
-#   s1_h <- as.numeric(crossprod(Z_minus_v, x_minus)) # sum of x in each cluster
-#   bar_h <- ifelse(n_h > 0, s1_h / n_h, 0)
-
-#   # --- posterior mean and variance of μ_h | x_{S_h^{(-v)}}
-#   inv_var0 <- 1 / var0
-#   var_h <- 1 / (inv_var0 + n_h)
-#   m_h   <- var_h * (inv_var0 * m0 + n_h * bar_h)
-
-#   # --- predictive variances: τ_h^2 = 1 + var_h
-#   var_pred_old <- 1 + var_h    # existing clusters
-#   var_pred_new <- 1 + var0     # new cluster
-
-#   # --- log predictive densities (up to additive constant)
-#   xv <- x[v_index]
-#   log_old <- -0.5 * (log(2 * pi * var_pred_old) + (xv - m_h)^2 / var_pred_old)
-#   log_new <- -0.5 * (log(2 * pi * var_pred_new) + (xv - m0)^2 / var_pred_new)
-
-#   c(log_old, log_new)          # vector of length H + 1
-# }
-
-
-# similarity_dirichlet <- function(Z_minus_v, cluster_sizes, v_index, H, 
-#                                 x, args) {
-#   # --- check inputs
-#   # x: factor with C categories
-#   stopifnot(is.factor(x))
-  
-#   params <- as.numeric(args$params)
-#   if (length(params) != nlevels(x))
-#     stop("args$params must have length equal to nlevels(x).")
-#   params_sum <- sum(params)
-
-#   # --- useful quantities
-#   # One-hot representation computed on the fly (fast for one covariate)
-#   X <- stats::model.matrix(~ x - 1)               # V x C
-#   Vx <- crossprod(Z_minus_v, X[-v_index, , drop = FALSE])  # H x C
-#   cat_idx <- as.integer(x[v_index])               # 1..C
-
-#   # --- log densities
-#   log_old <- (Vx[, cat_idx] + params[cat_idx]) / (cluster_sizes + params_sum)
-#   log_new <-  params[cat_idx] / params_sum
-
-#   log(c(log_old, log_new))                        # numeric length H+1, log-scale
-# }
 
