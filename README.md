@@ -75,7 +75,3 @@ These processing scripts compute posterior summaries and clustering diagnostics,
 - SALSO point estimates
 - adjusted Rand index (ARI)
 - silhouette summaries based on `1 - PSM`
-
-## Notes
-
-This is still a research codebase rather than a polished R package. The simulation and plotting pipelines are active, but documentation and automated testing are lighter than the core methodology work.
